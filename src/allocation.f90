@@ -847,19 +847,28 @@ module alloc
          storage_out_alloc(3) = add_pool(storage_out_alloc(3), to_sto(2))
       endif
 
-      ! LEAF LITTER FLUX
-      leaf_litter = scl1(3) / tleaf  !/ tleaf ! kg(C) m-2 year-1
-      ! LEAF C FLUX BETWEEN COHORTS
-      turnover_c1 = scl1(1) / (tleaf * (1.0/6.0))
-      turnover_c2 = scl1(2) / (tleaf * (4.0/6.0))
-      ! ROOT LITTER
-      root_litter = scf1 / troot  !/ tfroot! kg(C) m-2 year-1
+      ! LEAF TURNOVER AND CARBON UPDATE
+      if (awood .gt. 0.0D0) then
+         ! Woody PLSs: three leaf age cohorts
+         leaf_litter = scl1(3) / tleaf
+         turnover_c1 = scl1(1) / (tleaf * (1.0D0/6.0D0))
+         turnover_c2 = scl1(2) / (tleaf * (4.0D0/6.0D0))
 
-      ! UPDATE C content of each compartment in g m-2
-      scl2(1) = ((1D3 * scl1(1)) + daily_growth(leaf)) - (turnover_c1 * 2.73791075D0)
-      scl2(2) = ((1D3 * scl1(2)) + (turnover_c1 * 2.73791075D0)) - (turnover_c2 * 2.73791075D0)
-      scl2(3) = ((1D3 * scl1(3)) + (turnover_c2 * 2.73791075D0)) - (leaf_litter * 2.73791075D0)
+         !UPDATE C content of each leaf compartment in g m-2
+         scl2(1) = (1.0D3 * scl1(1)) + daily_growth(leaf) - (turnover_c1 * 2.73791075D0)
+         scl2(2) = ((1D3 * scl1(2)) + (turnover_c1 * 2.73791075D0)) - (turnover_c2 * 2.73791075D0)
+         scl2(3) = ((1D3 * scl1(3)) + (turnover_c2 * 2.73791075D0)) - (leaf_litter * 2.73791075D0)
+      else
+         ! Grasses: single leaf pool stored in slot 2, without leaf aging
+         leaf_litter = sum(scl1) / tleaf
+         scl2(:) = 0.0D0
+         scl2(2) = (1.0D3 * sum(scl1)) + daily_growth(leaf) - (leaf_litter * 2.73791075D0)
+      endif
+
+      ! ROOT LITTER AND CARBON UPDATE
+      root_litter = scf1 / troot 
       scf2 = (1.0D3 * scf1) + daily_growth(root) - (root_litter * 2.73791075D0)
+      
 
       ! ## if it's a woody strategy:
       if(awood .gt. 0.0D0) then

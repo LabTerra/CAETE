@@ -640,7 +640,7 @@ contains
       cleafavg(2) = sum(cl1_int(2,:) * ocp_coeffs, mask= .not. ieee_is_nan(cl1_int(2,:)))
       cleafavg(3) = sum(cl1_int(3,:) * ocp_coeffs, mask= .not. ieee_is_nan(cl1_int(3,:)))
 
-      !cp(1) = sum(cl1_int * ocp_coeffs, mask= .not. ieee_is_nan(cl1_int))
+      cp(1) = sum(cleafavg)
       cp(2) = sum(ca1_int * (ocp_coeffs * idx_grasses), mask= .not. ieee_is_nan(ca1_int))
       cp(3) = sum(cf1_int * ocp_coeffs, mask= .not. ieee_is_nan(cf1_int))
       cp(4) = sum(ar_fix_hr * (ocp_coeffs * idx_pdia), mask= .not. ieee_is_nan(ar_fix_hr))

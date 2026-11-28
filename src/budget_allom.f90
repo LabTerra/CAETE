@@ -35,7 +35,7 @@ module budget_allom
       &, cleaf_out, cwood_out, croot_out, csap_out, cheart_out, csto_out& !outputs
       &, n_sto_out, p_sto_out&
       &, dleaf_out, dwood_out, droot_out, dsap_out, dheart_out, dsto_out&
-      &, cleaf_grd, cwood_grd, croot_grd, csap_grd, cheart_grd, csto_grd&
+      &, cleafavg, cleaf_grd, cwood_grd, croot_grd, csap_grd, cheart_grd, csto_grd&
       &, evavg, epavg, phavg, aravg, nppavg, laiavg, rcavg&
       &, f5avg, rmavg, rgavg, wueavg, cueavg, vcmax_1&
       &, specific_la_1, ocpavg&
@@ -150,6 +150,7 @@ module budget_allom
 
       !carbon veg. pools for the gridcell (grd)
       !Values considering all the PLSs weighted by their relative C contribution
+      real(r_8),dimension(3),intent(out) :: cleafavg
       real(r_8), intent(out) :: cleaf_grd
       real(r_8), intent(out) :: cwood_grd
       real(r_8), intent(out) :: croot_grd
@@ -633,6 +634,9 @@ module budget_allom
          ! evap(p) in mm s-1, not the transpiration of one sunlit leaf (tra)
          ! (Fisher et al. 2010). See note [N5] at the end of this file.
 
+         ! Initialize growth respiration for each PLS ???
+         !rg_growth = 0.0D0
+
          if (dt1(7) .gt. 0.0D0) then
             call allocation3(step, ri, p, dt1, nppa(p), uptk_costs_in(ri), soil_temp, w, evap(p) / 86400.0D0&
                &,cleaf_pls(:,ri), cwood_pls(ri), croot_pls(ri), csap_pls(ri), cheart_pls(ri), csto_aux, height_pls(p)&
@@ -785,6 +789,7 @@ module budget_allom
       dheart_out(:) = 0.0D0
       dsto_out(:)   = 0.0D0
 
+      cleafavg(:) = 0.0D0
       cleaf_grd  = 0.0D0
       cwood_grd  = 0.0D0
       croot_grd  = 0.0D0
@@ -825,7 +830,10 @@ module budget_allom
       vcmax_1       = sum(vcmax * ocp_coeffs, mask= .not. ieee_is_nan(vcmax))
       specific_la_1 = sum(specific_la * ocp_coeffs, mask= .not. ieee_is_nan(specific_la))
 
-      cleaf_grd = sum(sum(cleaf_int, dim=1, mask=.not. ieee_is_nan(cleaf_int)) * ocp_coeffs)
+      cleafavg(1) = sum(cleaf_int(1,:) * ocp_coeffs, mask=.not. ieee_is_nan(cleaf_int(1,:)))
+      cleafavg(2) = sum(cleaf_int(2,:) * ocp_coeffs, mask=.not. ieee_is_nan(cleaf_int(2,:)))
+      cleafavg(3) = sum(cleaf_int(3,:) * ocp_coeffs, mask=.not. ieee_is_nan(cleaf_int(3,:)))
+      cleaf_grd  = sum(cleafavg)
       cwood_grd  = sum(cwood_int * ocp_coeffs, mask = .not. ieee_is_nan(cwood_int ))
       croot_grd  = sum(croot_int  * ocp_coeffs, mask = .not. ieee_is_nan(croot_int ))
       csap_grd   = sum(csap_int   * ocp_coeffs, mask = .not. ieee_is_nan(csap_int  ))

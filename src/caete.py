@@ -278,7 +278,7 @@ def catch_out_budget(out):
            "laiavg", "rcavg", "f5avg", "rmavg", "rgavg", "cleafavg_pft", "cawoodavg_pft",
            "cfrootavg_pft", "stodbg", "ocpavg", "wueavg", "cueavg", "c_defavg", "vcmax",
            "specific_la", "nupt", "pupt", "litter_l", "cwd", "litter_fr", "npp2pay", "lnc", "delta_cveg",
-           "limitation_status", "uptk_strat", 'cp', 'c_cost_cwm']
+           "limitation_status", "uptk_strat", "cleafavg", 'cp', 'c_cost_cwm']
 
     return dict(zip(lst, out))
 
@@ -292,7 +292,7 @@ def catch_out_budget_allom (out):
     lst = ["dly_cleaf", "dly_cwood", "dly_croot","dly_csap","dly_cheart","dly_csto",
            "dly_nsto", "dly_psto",
            "dly_dleaf", "dly_dwood", "dly_droot","dly_dsap","dly_dheart","dly_dsto",
-           "cleaf_grd", "cwood_grd", "croot_grd", "csap_grd", "cheart_grd", "csto_grd",
+           "cleafavg", "cleaf_grd", "cwood_grd", "croot_grd", "csap_grd", "cheart_grd", "csto_grd",
            "evavg", "epavg", "phavg", "aravg", "nppavg", 
            "laiavg","rcavg","f5avg","rmavg","rgavg",
            "wueavg", "cueavg","vcmax","specific_la", "ocpavg",
@@ -576,6 +576,7 @@ class grd:
         self.rm = np.zeros(shape=(n,), order='F')
         self.rg = np.zeros(shape=(n,), order='F')
         self.cleaf = np.zeros(shape=(n,), order='F')
+        self.cleaf_cohorts = np.zeros((3, n), order='F')
         self.cawood = np.zeros(shape=(n,), order='F')
         self.cfroot = np.zeros(shape=(n,), order='F')
         self.wue = np.zeros(shape=(n,), order='F')
@@ -625,6 +626,7 @@ class grd:
         self.rg_allom     = np.zeros(shape=(n,), order='F')
 
         self.cleaf_allom  = np.zeros(shape=(n,), order='F')
+        self.cleaf_allom_cohorts = np.zeros((3, n), order='F')
         self.cwood_allom  = np.zeros(shape=(n,), order='F')
         self.croot_allom  = np.zeros(shape=(n,), order='F')
         self.csap_allom   = np.zeros(shape=(n,), order='F')
@@ -710,6 +712,9 @@ class grd:
                     'rm': self.rm,
                     'rg': self.rg,
                     'cleaf': self.cleaf,
+                    'cleaf_y': self.cleaf_cohorts[0],
+                    'cleaf_m': self.cleaf_cohorts[1],
+                    'cleaf_o': self.cleaf_cohorts[2],
                     'cawood': self.cawood,
                     'cfroot': self.cfroot,
                     'area': self.area,
@@ -760,6 +765,7 @@ class grd:
         self.rm = None
         self.rg = None
         self.cleaf = None
+        self.cleaf_cohorts = None
         self.cawood = None
         self.cfroot = None
         self.area = None
@@ -816,6 +822,9 @@ class grd:
                      'rm'    : self.rm_allom,      
                      'rg'    : self.rg_allom,
                      'cleaf'  : self.cleaf_allom,
+                     'cleaf_y': self.cleaf_allom_cohorts[0],
+                     'cleaf_m': self.cleaf_allom_cohorts[1],
+                     'cleaf_o': self.cleaf_allom_cohorts[2],
                      'cawood' : self.cwood_allom,
                      'cfroot' : self.croot_allom,
                      'csap'  : self.csap_allom,
@@ -866,6 +875,7 @@ class grd:
         self.rm_allom     = None 
         self.rg_allom     = None
         self.cleaf_allom  = None
+        self.cleaf_allom_cohorts = None
         self.cwood_allom  = None
         self.croot_allom  = None
         self.csap_allom   = None
@@ -985,8 +995,12 @@ class grd:
         self.soil_texture = hsoil[2][self.y, self.x].copy()
 
         # Biomass 
-            #Initial value for biomass
-        self.vp_cleaf = np.zeros(shape=(npls,), order='F') + 1.0
+        # Initial value for biomass
+        #>initialize leaf cohorts while preserving total initial leaf C
+        #>grasses use dim 2 as a single pool, without leaf aging
+        self.vp_cleaf = np.zeros((3, npls), order='F')
+        self.vp_cleaf[:, self.pls_table[6, :] > 0.0] = 1.0 / 3.0
+        self.vp_cleaf[1, self.pls_table[6, :] == 0.0] = 1.0
         self.vp_croot = np.zeros(shape=(npls,), order='F') + 1.0
         self.vp_cwood = np.zeros(shape=(npls,), order='F') + 0.1
         self.vp_cwood[pls_table[6,:] == 0.0] = 0.0
@@ -1001,7 +1015,10 @@ class grd:
         # respiration far above what its initial leaf area could ever
         # photosynthesize, driving persistent negative NPP that triggered
         # alloc3's starvation rule and collapsed biomass from the very start.
-        self.vp_cleaf_allom = np.zeros(shape=(npls,), order='F') + 1.0
+        # initialize three leaf C, only woody PLSs have age-differentiated leaf cohorts
+        self.vp_cleaf_allom = np.zeros((3, npls), order='F')
+        self.vp_cleaf_allom[:, self.pls_table[6, :] > 0.0] = 1.0 / 3.0
+        self.vp_cleaf_allom[1, self.pls_table[6, :] == 0.0] = 1.0
         self.vp_croot_allom = np.zeros(shape=(npls,), order='F') + 0.8
         self.vp_csap_allom = np.zeros(shape=(npls,), order='F') + 0.1
         self.vp_cheart_allom = np.zeros(shape=(npls,), order='F') + 0.0
@@ -1292,7 +1309,7 @@ class grd:
                 # INFLATe VARS
                     #Initialize with zero to be fullfilled with data when the running occurs
                 sto   = np.zeros(shape=(3, npls), order='F')
-                cleaf = np.zeros(npls, order='F')
+                cleaf = np.zeros((3, npls), order='F')
                 cwood = np.zeros(npls, order='F')
                 croot = np.zeros(npls, order='F')
                 dcl   = np.zeros(npls, order='F')
@@ -1307,9 +1324,9 @@ class grd:
                 sto[1, self.vp_lsid] = self.vp_sto[1, :]
                 sto[2, self.vp_lsid] = self.vp_sto[2, :]
                 
-                # Just Check the integrity of the data
-                assert self.vp_lsid.size == self.vp_cleaf.size, 'different array sizes'
-
+                # Check that leaf cohorts match the number of living PLSs
+                assert self.vp_cleaf.shape == (3, self.vp_lsid.size), 'different leaf cohort array sizes'
+                
                 c = 0 #In each iteration of the loop, the value of c is incremented
                         #allowing access to the elements of the other lists or arrays in the next iteration.
                 
@@ -1317,7 +1334,7 @@ class grd:
                     #in the following loop cleaf will retain the values of vp_cleaf in each
                     #indicated index
                 for n in self.vp_lsid:
-                    cleaf[n] = self.vp_cleaf[c]
+                    cleaf[:, n] = self.vp_cleaf[:, c]
                     cwood[n] = self.vp_cwood[c]
                     croot[n] = self.vp_croot[c]
                     dcl[n]   = self.vp_dcl[c]
@@ -1352,9 +1369,11 @@ class grd:
                             rd.sample(list(np.arange(gp.npls)), int(gp.npls - 5))))
                     rwarn(
                         f"Gridcell {self.xyname} has no living Plant Life Strategies - Re-populating")
-                    # REPOPULATE]
+                    # REPOPULATE
                     # UPDATE vegetation pools
-                    self.vp_cleaf = np.zeros(shape=(self.vp_lsid.size,)) + 1.0
+                    self.vp_cleaf = np.zeros(shape=(3, self.vp_lsid.size))
+                    self.vp_cleaf[:, self.pls_table[6, self.vp_lsid] > 0.0] = 1.0 / 3.0
+                    self.vp_cleaf[1, self.pls_table[6, self.vp_lsid] == 0.0] = 1.0
                     self.vp_cwood = np.zeros(shape=(self.vp_lsid.size,))
                     self.vp_croot = np.zeros(shape=(self.vp_lsid.size,)) + 1.0
                     awood = self.pls_table[6, :]
@@ -1383,7 +1402,7 @@ class grd:
                         
                     #when THERE IS living PLSs
                     # UPDATE vegetation pools
-                    self.vp_cleaf = daily_output['cleafavg_pft'][self.vp_lsid]
+                    self.vp_cleaf = daily_output['cleafavg_pft'][:, self.vp_lsid]
                     self.vp_cwood = daily_output['cawoodavg_pft'][self.vp_lsid]
                     self.vp_croot = daily_output['cfrootavg_pft'][self.vp_lsid]
                     self.vp_dcl   = daily_output['delta_cveg'][0][self.vp_lsid]
@@ -1586,7 +1605,8 @@ class grd:
                     self.cdef[step] = daily_output['c_defavg']
                     self.vcmax[step] = daily_output['vcmax']
                     self.specific_la[step] = daily_output['specific_la']
-                    self.cleaf[step] = daily_output['cp'][0]
+                    self.cleaf_cohorts[:, step] = daily_output['cleafavg'] # young, mature, old
+                    self.cleaf[step] = daily_output['cp'][0] # total leaf C
                     self.cawood[step] = daily_output['cp'][1]
                     self.cfroot[step] = daily_output['cp'][2]
                     self.hresp[step] = soil_out['hr']
@@ -1799,7 +1819,7 @@ class grd:
                 #Inflate Vars
                 #Initialize with zero to be fullfilled with data when the running occurs
 
-                cleaf_allom  = np.zeros(npls, order='F')
+                cleaf_allom  = np.zeros((3,npls), order='F')
                 croot_allom  = np.zeros(npls, order='F')
                 cwood_allom  = np.zeros(npls, order='F')
                 cheart_allom = np.zeros(npls, order='F')
@@ -1815,8 +1835,8 @@ class grd:
                 psto_allom   = np.zeros(npls, order='F')
                 uptk_costs_allom = np.zeros(npls, order='F')
 
-                # Check the integrity of the data
-                assert self.vp_lsid.size == self.vp_cleaf_allom.size, 'different array sizes'
+                # Check that leaf cohorts match the number of living PLSs
+                assert self.vp_cleaf_allom.shape == (3, self.vp_lsid.size), 'different leaf cohort array sizes'
 
                 c = 0 #In each iteration of the loop, the value of c is incremented
                         #allowing access to the elements of the other lists or arrays in the next iteration.
@@ -1825,7 +1845,7 @@ class grd:
                     #in the following loop cleaf will retain the values of vp_cleaf in each
                     #indicated index
                 for n in self.vp_lsid:
-                    cleaf_allom[n]  = self.vp_cleaf_allom[c]
+                    cleaf_allom[:, n] = self.vp_cleaf_allom[:, c]
                     cwood_allom[n]  = self.vp_cwood_allom[c]
                     croot_allom[n]  = self.vp_croot_allom[c]
                     cheart_allom[n] = self.vp_cheart_allom[c]
@@ -1917,7 +1937,11 @@ class grd:
                     # Seedling-scale re-seed pools (kgC/m2) - see the matching
                     # comment on the initial-condition block above for why
                     # heart=80/sap=20/sto=15 caused an immediate NPP collapse.
-                    self.vp_cleaf_allom = np.zeros(shape=(npls,), order='F') + 1.0
+
+                    #self.vp_cleaf_allom = np.zeros(shape=(npls,), order='F') + 1.0
+                    self.vp_cleaf_allom = np.zeros(shape=(3, self.vp_lsid.size), order='F')
+                    self.vp_cleaf_allom[:, self.pls_table[6, self.vp_lsid] > 0.0] = 1.0 / 3.0
+                    self.vp_cleaf_allom[1, self.pls_table[6, self.vp_lsid] == 0.0] = 1.0
                     self.vp_croot_allom = np.zeros(shape=(npls,), order='F') + 0.8
                     self.vp_csto_allom = np.zeros(shape=(npls,), order='F') + 0.1
 
@@ -1959,7 +1983,7 @@ class grd:
 
                     #when there is living PLS
                     #Update vegetation pools
-                    self.vp_cleaf_allom  = daily_output_allom['dly_cleaf'][self.vp_lsid]
+                    self.vp_cleaf_allom  = daily_output_allom['dly_cleaf'][:, self.vp_lsid]
                     self.vp_cwood_allom  = daily_output_allom['dly_cwood'][self.vp_lsid]
                     self.vp_croot_allom  = daily_output_allom['dly_croot'][self.vp_lsid]
                     self.vp_csap_allom   = daily_output_allom['dly_csap'][self.vp_lsid]
@@ -2109,6 +2133,7 @@ class grd:
                     self.vcmax[step]         = daily_output_allom['vcmax']
                     self.specific_la[step]   = daily_output_allom['specific_la']
 
+                    self.cleaf_allom_cohorts[:, step] = daily_output_allom['cleafavg']
                     self.cleaf_allom[step]   = daily_output_allom['cleaf_grd']
                     self.cwood_allom[step]   = daily_output_allom['cwood_grd']
                     self.croot_allom[step]   = daily_output_allom['croot_grd']
@@ -2367,7 +2392,11 @@ class plot(grd):
         self.soil_texture = hsoil[2][self.y, self.x].copy()
 
         # Biomass
-        self.vp_cleaf = np.zeros(shape=(npls,), order='F') + 1.0
+        #>initialize leaf cohorts for plot simulations
+        #>grasses use only slot 2, without leaf aging
+        self.vp_cleaf = np.zeros((3, npls), order='F')
+        self.vp_cleaf[:, self.pls_table[6, :] > 0.0] = 1.0 / 3.0
+        self.vp_cleaf[1, self.pls_table[6, :] == 0.0] = 1.0
         self.vp_croot = np.zeros(shape=(npls,), order='F') + 1.0
         self.vp_cwood = np.zeros(shape=(npls,), order='F') + 0.1
         self.vp_cwood[pls_table[6,:] == 0.0] = 0.0
