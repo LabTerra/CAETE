@@ -127,6 +127,17 @@ contains
       ! respective irradiance-driven assimilation rates.
       ! The correct canopy GPP is: A_sun*f4sun + A_shade*f4shade
       ! (De Pury & Farquhar 1997, Eq. 24).
+
+      ! [PHENOLOGY]
+      ! Leaf C is divided into three cohorts (young, mature, old)
+      ! Each cohort has its own sunlit and shaded assimilation rates
+      !
+      ! [CANOPY ASSUMPTION]
+      ! Sunlit and shaded area factors are calculated for the whole canopy
+      ! These factors are distributed among cohorts according to their
+      ! fraction of total leaf carbon
+      ! This assumes the same relative light exposure for all cohorts,
+      ! without explicitly representing vertical leaf distribution.
       
       use types, only: r_4, r_8
       !implicit none
@@ -139,15 +150,28 @@ contains
       real(r_8),intent(in) :: sla     ! m2 gC-1
       real(r_8) :: ph
 
-      real(r_8) :: f4sun, f4shade
+      real(r_8) :: f4sun, f4shade, cleaf_total
+      real(r_8),dimension(3) :: cohort_frac
       real(r_4),dimension(3) :: ph_aux
+
+      ! Fraction of total leaf carbon in each cohort
+      cleaf_total = sum(max(cleaf(:), 0.0D0))
+      cohort_frac(:) = 0.0D0 ! initialize cohort fractions to zero
+
+      ! Calculate the relative contribution of each leaf cohort
+      if (cleaf_total .gt. 0.0D0) then
+      cohort_frac(:) = max(cleaf(:), 0.0D0) / cleaf_total
+      endif
 
       f4sun   = f_four(1, cleaf(:), sla)
       f4shade = f_four(2, cleaf(:), sla)
 
       ! Canopy GPP = A_sun*f4sun + A_shade*f4shade
       ! Replaces the previous: f1*(f4sun+f4shade)
-      ph_aux(:) = real((0.012D0 * 31557600.0D0 * (f1sun(:)*f4sun + f1shade(:)*f4shade)), r_8)
+      ! Weight cohort photosynthesis by its fraction of leaf carbon,
+      ! where cohort_fract prevent the use of repeated full canopy area
+      ph_aux(:) = real(0.012D0 * 31557600.0D0 * cohort_frac(:) * (f1sun(:)*f4sun + f1shade(:)*f4shade), r_4)
+      !ph_aux(:) = real((0.012D0 * 31557600.0D0 * (f1sun(:)*f4sun + f1shade(:)*f4shade)), r_8)
       ph = sum(ph_aux(:))
 
       if(ph .lt. 0.0) ph = 0.0
