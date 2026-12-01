@@ -33,13 +33,14 @@ no evento de recrutamento (o recrutamento só redistribui C entre as PLS).
      "inv_ocp"  ->  r_i = C_in * (1 - ocp_i) / soma(1 - ocp_j)
                     PLS menos dominantes doam mais.
 
-   As somas são feitas sobre as PLS doadoras ELEGÍVEIS (ver item 3). A
+   As somas são feitas sobre as PLS doadoras ELEGÍVEIS (ver item 3) -> ocp_j. A
    normalização garante soma(r_i) = C_in nos dois modos (sem ela, no modo
    "inv_ocp" a soma dos pesos seria N - 1 e não 1).
 
 2) A retirada é PROPORCIONAL nos 5 compartimentos (cleaf, croot, csto, csap,
    cheart): cada pool da PLS i perde a mesma FRAÇÃO
-        f_i = r_i / (cleaf_i + croot_i + csto_i + csap_i + cheart_i)
+        f_i = r_i / (cleaf_i + croot_i + csto_i + csap_i + cheart_i) -> relação entre 
+        carbono a ser doado/carbono total do PLS 
    isto é, pool_novo = pool * (1 - f_i). Assim a composição relativa da PLS se
    mantém e nenhum pool fica negativo. cwood é recalculado como csap + cheart
    (não é um compartimento à parte, senão a madeira seria descontada 2 vezes).
@@ -90,13 +91,16 @@ SEEDLING_C = {       #definidos com base nos valores em init_caete_dyn
     "croot": 0.8,
     "csto": 0.1,
     "csap": 0.1,     # só lenhosas (pls_table[6] > 0); gramíneas recebem 0
-    "cheart": 0.0,   # plântula não tem cerne
+    "cheart": 0.0,   # em teoria, plântula não tem cerne
 }
-POOL_NAMES = ("cleaf", "croot", "csap", "cheart", "cwood", "csto")
 
-# Compartimentos dos quais o C é retirado (cwood fica de fora: é csap + cheart)
+# No código final, devem ser as arrays inflados do tipo "cleaf_allom"
+POOL_NAMES = ("cleaf", "croot", "csap", "cheart", "cwood", "csto") 
+
+# Compartimentos dos quais o C é retirado das PLS pré-existentes (cwood fica de fora porque é csap + cheart)
 DONOR_POOLS = ("cleaf", "croot", "csto", "csap", "cheart")
 
+# Define se a retirada de C das PLS pré-existentes é direta ou inversamente proporcional ao seu coeficiente de ocupação
 REMOVAL_MODES = ("ocp", "inv_ocp")
 
 
@@ -115,7 +119,7 @@ def should_recruit(day_counter, freq_days=30):
 def select_recruits(seedbank, vp_lsid, recruit_frac=1, rng=None):
     """Sorteia, entre as PLS MORTAS do banco de plântulas, quais serão recrutadas.
 
-    seedbank     : índices das PLS elegíveis (sobreviventes do mains spin-up 2)
+    seedbank     : índices das PLS elegíveis (sobreviventes do main spin-up 2)
     vp_lsid      : índices das PLS vivas agora (i.e., em qualquer passo de tempo)
     recruit_frac : fração (0-1) das PLS mortas do banco recrutada no evento
     rng          : np.random.Generator (passe uma semente para reprodutibilidade) -> da mesma forma que no R
@@ -123,7 +127,7 @@ def select_recruits(seedbank, vp_lsid, recruit_frac=1, rng=None):
     Retorna array ordenado de índices REAIS das PLS a serem recrutadas (0..npls-1).
     """
     rng = np.random.default_rng() if rng is None else rng #o próprio python cria uma semente ou eu preciso definir uma
-    dead_pls = np.setdiff1d(seedbank, vp_lsid)            #i.e., PLS no banco e fora de vp_lsid
+    dead_pls = np.setdiff1d(seedbank, vp_lsid)            #i.e., PLS no banco e fora de vp_lsid (i.e., as recrutáveis)
     n_recruit = int(round(recruit_frac * dead_pls.size))  #número de PLS a serem recrutadas
     if n_recruit < 1:
         return np.array([], dtype=int)                    #uma array vazia
@@ -138,15 +142,17 @@ def seedling_carbon(recruits, pls_table, seedling_c=None):
     seedling_c : dicionário com valores de C a serem injetados em cada compartimento da PLS
 
     Soma, para cada recruta, cleaf + croot + csto + (csap + cheart se lenhosa).
-    É exatamente o que inject_seedlings vai adicionar aos pools.
+    Retorna a quantidade de C total que inject_seedlings vai adicionar aos pools
+    e que plan_withdrawal vai retirar das PLS pré-existentes.
     """
     sc = SEEDLING_C if seedling_c is None else seedling_c
     if recruits.size == 0:
         return 0.0
     woody = pls_table[6, recruits] > 0.0  #construção de máscara booleana para PLS lenhosas                           
+    #per_recruit é um array com o valor total de C de cada PLS
     per_recruit = (sc["cleaf"] + sc["croot"] + sc["csto"]
                    + np.where(woody, sc["csap"] + sc["cheart"], 0.0))
-    return float(per_recruit.sum())       #retorna o valor total de C de todos os recrutas
+    return float(per_recruit.sum())      
 
 
 def withdrawal_weights(ocp, donors, removal_mode="ocp"):
@@ -161,16 +167,18 @@ def withdrawal_weights(ocp, donors, removal_mode="ocp"):
 
     Caso a soma dos pesos brutos seja 0 (ex.: modo "inv_ocp" com uma única doadora
     que tem ocp = 1, ou ocp ainda não calculado), os pesos são iguais entre as doadoras.
+    Retorna array com pesos normalizados das PLS doadoras
     """
     if removal_mode not in REMOVAL_MODES:
         raise ValueError(f"removal_mode deve ser um de {REMOVAL_MODES}, recebido: {removal_mode!r}")
-    o = ocp[donors]                               #retorna somente o coeficientee de ocupação das PLS doadoras
-    raw = o if removal_mode == "ocp" else 1.0 - o #retorna o próprio coeficiente de ocupação ou o seu inverso, dependendo do modo escolhido
+    o = ocp[donors]                               #array com os coeficientes de ocupação das PLS doadoras
+    raw = o if removal_mode == "ocp" else 1.0 - o #array com os próprios coeficientes de ocupação ou o seu inverso, dependendo do modo escolhido
     raw = np.clip(raw, 0.0, None)                 #proteção contra ocp levemente > 1 por arredondamento
-    total = raw.sum()                             #soma dos coeficientes de ocupação das PLS doadoras
-    if total <= 0.0:                              #caso especial que pode ocorrer em removal_mode é "inv_ocp", quando há só uma doadora
+    total = raw.sum()                             #resultado da soma dos coeficientes de ocupação das PLS doadoras
+    if total <= 0.0:                              #caso especial que pode ocorrer se removal_mode é "inv_ocp", quando há só uma doadora
         return np.full(donors.size, 1.0 / donors.size)
-    return raw / total                            #retorna array com coeficientes de ocupação já normalizados pela soma dos coeficientes dos PLS que podem de fato ser doadores
+    return raw / total                            #retorna array com coeficientes de ocupação já normalizados pela soma dos coeficientes dos PLS 
+                                                  #que podem de fato ser doadores (pesos normalizados)
 
 
 def plan_withdrawal(pools, donors, ocp, c_in, removal_mode="ocp", cmin=CMIN):
@@ -180,6 +188,14 @@ def plan_withdrawal(pools, donors, ocp, c_in, removal_mode="ocp", cmin=CMIN):
     ficariam abaixo de cmin são excluídas e C_in é redistribuído entre as demais,
     repetindo até não haver violações (o laço termina porque a cada volta pelo
     menos uma doadora sai do conjunto).
+
+    pools       : dicionário com os arrays inflados dos pools de C
+    donors      : índices de todas as PLS pre-existentes (vp_lsid)
+    ocp         : array INFLADO (tamanho npls) com os coeficientes de ocupação
+                   do dia anterior (zeros nas PLS mortas)
+    c_in        : C total a ser retirado das PLS doadoras
+    removal_mode: mode de retirada de C das PLS doadoras
+    cmin        : quantidade mínima de C nas folhas e/ou raízes que determina a sobrevivência da PLS
 
     Retorna um dict com
         donors   : índices das PLS que efetivamente doam
@@ -193,38 +209,52 @@ def plan_withdrawal(pools, donors, ocp, c_in, removal_mode="ocp", cmin=CMIN):
     if c_in <= 0.0:                                 #se não há C a retirar, a função devolve um plano vazio
         return dict(donors=np.array([], dtype=int), frac=np.array([]),
                     removed=np.array([]), excluded=np.array([], dtype=int))
-    #o laço para testar quais PLS podem ser de fato doadoras
-    while eligible.size > 0:
+    #o laço para testar quais PLS podem ser de fato doadoras -> executado até que existam PLS que possam doar
+    while eligible.size > 0:  
         w = withdrawal_weights(ocp, eligible, removal_mode)
-        r = c_in * w                                                   #array com C que cada doara deve pagar durante a doação
+        r = c_in * w                                                   #array com C que cada doadora deve pagar durante a doação
         ctot = sum(pools[k][eligible] for k in DONOR_POOLS)            #array com C total (5 compartimentos - cleaf, croot, csto, csap, cheart) que cada doadora tem no passo de tempo atual
-        with np.errstate(divide="ignore", invalid="ignore"):           #se uma PLS tiver ctot = 0, a divisão daria erro ou aviso. np.inf marca essa PLS como incapaz de pagar, e ela é excluída
+        with np.errstate(divide="ignore", invalid="ignore"):           #se uma PLS tiver ctot = 0, a divisão daria erro. np.inf marca essa PLS como incapaz de pagar, e ela é excluída
             f = np.where(ctot > 0.0, r / ctot, np.inf)                 #array com fração do C que cada PLS vai perder (carbono total que a PLS deve pagar/C total atual da PLS)
 
-        leaf, root = pools["cleaf"][eligible], pools["croot"][eligible]
+        leaf, root = pools["cleaf"][eligible], pools["croot"][eligible]#pega, nos arrays inflados, os valores de folha e raiz só das PLS elegíveis, na ordem de elegible
+        #duas condições, avaliadas para cada PLS, com base na sua biomassa atual e com base na biomassa após a potencial retirada de C
+        #& (do NumPy) garante que as duas condiçõescá sejam verificadas para retornar True (ou seja, o resultado é um array booleano)
         leaf_bad = (leaf >= cmin) & (leaf * (1.0 - f) < cmin)          #folha cruzaria o limiar de cmin
         root_bad = (root >= cmin) & (root * (1.0 - f) < cmin)          #raiz cruzaria o limiar de cmin
+        #retorna array booleano, com base se uma OU (|) outra condição for atendida
         bad = (f >= 1.0) | leaf_bad | root_bad                         #f >= 1 -> doaria todo (ou mais que todo) o seu C
-
+        #bad.any() é True se houver pelo menos um True no array. if not bad.any(), se nehuma PLS violou nada
         if not bad.any():
             return dict(donors=eligible, frac=f, removed=r,
-                        excluded=np.array(sorted(excluded), dtype=int))
+                        excluded=np.array(sorted(excluded), dtype=int))#se o loop terminar na primeira iteração (i.e., todas as PLS são viáveis), em excluded haverá uma array vazia
+        #se o loop chega aqui, algum PLS violou as condições
         excluded.extend(eligible[bad].tolist())                        #essas PLS não doam nada...
-        eligible = eligible[~bad]                                      #...e C_in é redistribuído entre as restantes
+        #~ inverte a máscara booleana bad, então eligible fica só com as PLS que não violaram as condições
+        eligible = eligible[~bad]                                      #elegible menor retorna ao topo do loop while
+                                                                       #w, r, f são recalculados para as PLS que passaram nos testes, mas usando o mesmo valor de c_in (= redistribuição de C)
+    #se todas as PLS forem excluidas, não há quem pague c_in e a função retorna None -> recruitment_step cancela o evento de recrutamento
     return None
 
 
 def withdraw_carbon(pools, plan):
-    """Aplica a retirada planejada nos arrays INFLADOS, IN-PLACE.
+    """Aplica a retirada planejada de C nos arrays INFLADOS, IN-PLACE.
 
+    pools: dicionário com os arrays inflados dos pools de C
+    plan : dicionário retornado de plan_withdrawal
+    
     Cada um dos 5 compartimentos da doadora i é multiplicado por (1 - f_i): a mesma
     proporção sai de todos os pools. cwood é recalculado como csap + cheart.
+    Retorna o proprio dicionario pools com as arrays infladas atualizadas para as PLS doadoras
     """
     d, f = plan["donors"], plan["frac"]
+    #se não há doadores, os arrays inflados dos pools de C permanecem inalterados
     if d.size == 0:
         return pools
+    #retirada de C de cada pool para todas as PLS doadoras (com exceção de cwood)
     for k in DONOR_POOLS:
         pools[k][d] *= (1.0 - f)
+    #atualização de cwood
     pools["cwood"][d] = pools["csap"][d] + pools["cheart"][d]
     return pools
 
@@ -241,7 +271,7 @@ def inject_seedlings(pools, recruits, pls_table, seedling_c=None):
     seedling_c : dict com o C inicial (padrão: SEEDLING_C) -> mas eu posso passar outro dicionário com outros valores de C
 
     Os recrutas são PLS mortas, então suas posições estão em zero no array inflado
-    e somar equivale a atribuir. O += continua correto se PLS já vivas também receberem propágulos.
+    e somar equivale a atribuir.
     """
     sc = SEEDLING_C if seedling_c is None else seedling_c
     assert sc["cleaf"] >= CMIN or sc["croot"] >= CMIN, "plântula abaixo de cmin morreria"  #verificando se os valores iniciais de C escolhidos para folhas e raízes são maiores do que a quantidade mínima para sobrevivência
