@@ -59,6 +59,15 @@ no evento de recrutamento (o recrutamento só redistribui C entre as PLS).
 Os novos argumentos que possivelmente deverão ser guardados como atributos (self) do objeto
 (class grd) são: seedbank, day_counter, rng (recomendado), removal_mode
 
+----------------------------------------------------------------------------
+NOVO: calendário dos eventos (argumento schedule)
+----------------------------------------------------------------------------
+    "freq_days" -> evento a cada freq_days dias (comportamento original, padrão)
+    "monthly"   -> evento SEMPRE no dia 1 de cada mês. Exige a data do passo de
+                   tempo (argumento date), que em run_caete_allom é obtida de
+                   day_indexes com cftime (ver exemplo abaixo). O day_counter
+                   continua sendo atualizado, mas não decide nada nesse modo.
+
 Fluxo diário esperado em run_caete_allom:
     1. inflar            cleaf_allom[...] = vp_cleaf_allom ...   (já existe)
     2. recrutar          recruitment_step(pools, ...)            (este módulo)
@@ -79,6 +88,15 @@ Uso dentro de run_caete_allom (os arrays inflados são modificados no lugar):
         pools, self.vp_lsid, self.seedbank_lsid, self.recruit_day_counter,
         self.pls_table, ocp_full, freq_days=30, recruit_frac=0.10,
         removal_mode="ocp", rng=self.rng)
+
+Com recrutamento no dia 1 de cada mês (schedule="monthly"), a data do passo vem
+de day_indexes, que já existe em run_caete_allom. Antes do loop dos passos:
+    dates = cftime.num2date(day_indexes, self.time_unit, self.calendar)
+e, dentro do loop (o objeto cftime tem o atributo .day, como datetime.date):
+    self.recruit_day_counter, recruits, info = recruitment_step(
+        pools, self.vp_lsid, self.seedbank_lsid, self.recruit_day_counter,
+        self.pls_table, ocp_full, recruit_frac=0.10, removal_mode="ocp",
+        rng=self.rng, schedule="monthly", date=dates[step])
 """
 import numpy as np
 
@@ -103,16 +121,28 @@ DONOR_POOLS = ("cleaf", "croot", "csto", "csap", "cheart")
 # Define se a retirada de C das PLS pré-existentes é direta ou inversamente proporcional ao seu coeficiente de ocupação
 REMOVAL_MODES = ("ocp", "inv_ocp")
 
+# Define quando ocorrem os eventos de recrutamento (ver should_recruit)
+SCHEDULES = ("freq_days", "monthly")
 
-def should_recruit(day_counter, freq_days=30):
+
+def should_recruit(day_counter, freq_days=30, schedule="freq_days", date=None):
     """True se o evento de recrutamento deve ocorrer neste dia.
 
     day_counter : dias acumulados desde o último evento
     freq_days   : intervalo entre eventos (30 = mensal, 120 = a cada 4 meses, 365 = anual)
-
-    Obs: ao invés de escolher um numero fixo de dias, o recrutamento pode ocorrer em todo início de
-    mês (dia 1)
+                  -> só é usado com schedule="freq_days"
+    schedule    : "freq_days" -> evento quando day_counter >= freq_days (comportamento original)
+                  "monthly"   -> evento no primeiro dia de cada mês (date.day == 1)
+    date        : data do passo de tempo atual (objeto com o atributo .day, ex.: cftime.datetime
+                  ou datetime.date) -> obrigatória com schedule="monthly"
     """
+    #verificando se escolhi um dos modos dentre "freq_days" e "monthly"
+    if schedule not in SCHEDULES:
+        raise ValueError(f"schedule deve ser um de {SCHEDULES}, recebido: {schedule!r}")
+    if schedule == "monthly":
+        if date is None:
+            raise ValueError('schedule="monthly" precisa da data do passo de tempo (argumento date)')
+        return date.day == 1                    #dia 1 de qualquer mês, independentemente do tamanho do mês ou do calendário
     return day_counter >= freq_days
 
 
@@ -293,14 +323,17 @@ def inject_seedlings(pools, recruits, pls_table, seedling_c=None):
 
 
 def recruitment_step(pools, vp_lsid, seedbank, day_counter, pls_table, ocp,
-                     freq_days=30, recruit_frac=0.5, seedling_c=None,
-                     removal_mode="ocp", rng=None):
+                     freq_days=30, recruit_frac=1, seedling_c=None,
+                     removal_mode="ocp", rng=None, schedule="freq_days", date=None):
     """Chamar uma vez por dia, entre o inflar e a chamada ao Fortran.
     É a execução do processo de recrutamento propriamente dito
 
     ocp          : array INFLADO (tamanho npls) com a ocupação do dia anterior
                    (ocp[vp_lsid] = self.vp_ocp_allom; zeros nas mortas)
     removal_mode : "ocp" ou "inv_ocp" (ver docstring do módulo)
+    schedule     : "freq_days" (a cada freq_days dias) ou "monthly" (dia 1 de cada mês)
+    date         : data do passo de tempo atual -> obrigatória com schedule="monthly"
+    Obs: demais argumentos da função já foram descritos anteriormente em outras funções
 
     Modifica os arrays de `pools` in-place quando há evento: primeiro retira C das
     PLS pré-existentes, depois injeta exatamente a mesma quantidade nos recrutas.
@@ -317,7 +350,7 @@ def recruitment_step(pools, vp_lsid, seedbank, day_counter, pls_table, ocp,
     info = dict(c_in=0.0, c_out=0.0, donors=np.array([], dtype=int),
                 excluded=np.array([], dtype=int), cancelled=False)
 
-    if not should_recruit(day_counter, freq_days):  #senão, recruits volta como um array vazio e o contador continua a crescer partindo de onde estava
+    if not should_recruit(day_counter, freq_days, schedule, date):  #senão, recruits volta como um array vazio e o contador continua a crescer partindo de onde estava
         return day_counter, recruits, info
 
     day_counter = 0
@@ -325,14 +358,14 @@ def recruitment_step(pools, vp_lsid, seedbank, day_counter, pls_table, ocp,
     if recruits.size == 0:
         return day_counter, recruits, info
 
-    # (2b) quanto C entra e de quem ele sai
+    # quanto C entra e de quais PLS pré-existentes ele sai
     c_in = seedling_carbon(recruits, pls_table, seedling_c)
     plan = plan_withdrawal(pools, vp_lsid, ocp, c_in, removal_mode)
     if plan is None:                            #nenhuma PLS pré-existente pode doar sem morrer -> cancela o evento
         info.update(c_in=0.0, cancelled=True)
         return day_counter, np.array([], dtype=int), info
 
-    # (2c) retirada e (2d) injeção
+    # retirada de C das PLS pré-existentes seguida da injeção de C para os recrutas
     withdraw_carbon(pools, plan)
     inject_seedlings(pools, recruits, pls_table, seedling_c)
 
@@ -519,6 +552,7 @@ def _demo():
 
     _demo_cmin_redistribution()
     _demo_cancel()
+    _demo_monthly()
     print("OK: balanço de C fechado nos dois modos; retirada proporcional nos 5 compartimentos; "
           "verificação de CMIN com redistribuição; alinhamento vp_lsid <-> 6 pools preservado")
 
@@ -569,6 +603,75 @@ def _demo_cancel():
     assert info["cancelled"] and recruits.size == 0 and counter == 0
     assert all(np.array_equal(pools[k], antes[k]) for k in pools)
     print("[cancelamento] C insuficiente nas pré-existentes -> evento cancelado, pools intactos")
+
+
+def _demo_monthly():
+    """Simulação diária com o "Fortran de mentira" e schedule="monthly".
+
+    Roda de 15/01/2001 a 15/05/2001 (inclui fevereiro de 28 dias e meses de 30 e
+    31 dias), repetindo todo dia inflar -> recrutar -> "Fortran" -> desinflar, como
+    em run_caete_allom. Verifica que os eventos ocorrem exatamente nos dias 1 de
+    fevereiro, março, abril e maio, e que o balanço de C fecha em cada evento.
+    Usa datetime.date no lugar de cftime (os dois têm o atributo .day).
+    """
+    import datetime as dt
+
+    rng = np.random.default_rng(3)
+    NPLS = 60
+    pls_table = np.zeros((20, NPLS))
+    pls_table[6, :] = np.where(rng.random(NPLS) < 0.6, rng.uniform(0.5, 2.0, NPLS), 0.0)
+    seedbank = np.sort(rng.choice(NPLS, 40, replace=False))
+    vp_lsid = np.sort(rng.choice(seedbank, 8, replace=False))
+    n = vp_lsid.size
+    woody_live = pls_table[6, vp_lsid] > 0.0
+    vp = {
+        "cleaf": rng.uniform(1, 10, n), "croot": rng.uniform(1, 8, n), "csto": rng.uniform(0.1, 1, n),
+        "csap": np.where(woody_live, rng.uniform(1, 5, n), 0.0),
+        "cheart": np.where(woody_live, rng.uniform(1, 20, n), 0.0),
+    }
+    vp["cwood"] = vp["csap"] + vp["cheart"]
+    vp_ocp = _mock_daily_budget(_inflate(vp, vp_lsid, NPLS))[0][vp_lsid]   # ocupação "do dia anterior"
+
+    start, end = dt.date(2001, 1, 15), dt.date(2001, 5, 15)
+    dates = [start + dt.timedelta(days=i) for i in range((end - start).days + 1)]
+    counter, eventos = 0, []
+
+    for date in dates:                                                       # loop diário, como o "for step" de run_caete_allom
+        pools = _inflate(vp, vp_lsid, NPLS)                                  # 1) inflar
+        ocp = np.zeros(NPLS); ocp[vp_lsid] = vp_ocp
+        antes = {k: v.copy() for k, v in pools.items()}
+        counter, recruits, info = recruitment_step(                          # 2) recrutar (só no dia 1)
+            pools, vp_lsid, seedbank, counter, pls_table, ocp,
+            freq_days=30, recruit_frac=0.25, removal_mode="ocp", rng=rng,
+            schedule="monthly", date=date)
+        if date.day == 1:
+            assert counter == 0 and not info["cancelled"], f"{date}: evento não ocorreu"
+            assert recruits.size > 0, f"{date}: nenhum recruta (banco sem PLS mortas?)"
+            _check_balance(antes, pools, recruits, info, ocp, "ocp", pls_table)
+            eventos.append((date, recruits.size, info["c_in"], vp_lsid.size))
+        else:
+            assert recruits.size == 0 and info["c_in"] == 0.0, f"{date}: evento fora do dia 1"
+            assert all(np.array_equal(pools[k], antes[k]) for k in pools), f"{date}: pools alterados sem evento"
+        ocpavg, dly = _mock_daily_budget(pools)                              # 3) "Fortran"
+        vp_lsid = np.where(ocpavg > 0.0)[0]                                  # 4) novo vp_lsid
+        vp = {k: dly[k][vp_lsid] for k in POOL_NAMES}                        # 5) desinflar
+        vp_ocp = ocpavg[vp_lsid]
+
+    datas_eventos = [e[0] for e in eventos]
+    assert datas_eventos == [dt.date(2001, m, 1) for m in (2, 3, 4, 5)], datas_eventos
+    assert counter == 14                                                     # 14 dias desde o evento de 01/05 (02/05 ... 15/05)
+
+    # o modo mensal exige a data
+    try:
+        recruitment_step(_inflate(vp, vp_lsid, NPLS), vp_lsid, seedbank, 0, pls_table,
+                         np.zeros(NPLS), schedule="monthly")
+        raise AssertionError("deveria exigir date")
+    except ValueError:
+        pass
+
+    print(f"[mensal] {len(dates)} dias simulados ({start} a {end}); eventos de recrutamento:")
+    for date, nrec, c_in, nvivas in eventos:
+        print(f"    {date}: {nrec:>2} recrutas, C_in = {c_in:6.2f} kgC/m2 (vivas antes: {nvivas})")
 
 
 if __name__ == "__main__":
