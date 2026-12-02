@@ -1950,6 +1950,7 @@ class grd:
                     psto_allom,
                     uptk_costs_allom,
                     co2,
+                    self.leaf_age_carbon_allom,
                     cleaf_allom,
                     cwood_allom,
                     croot_allom,

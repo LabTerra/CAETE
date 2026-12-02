@@ -30,7 +30,7 @@ module budget_allom
  
    subroutine daily_budget_allom(step, dt, w1, w2, wmax_in, ts, temp, p0, ipar, rh, rnet&
       &, mineral_n, labile_p, on, sop, op, n_sto_in, p_sto_in, uptk_costs_in, catm&
-      &, cleaf_in, cwood_in, croot_in, csap_in, cheart_in, csto_in&
+      &, leaf_age_history, cleaf_in, cwood_in, croot_in, csap_in, cheart_in, csto_in&
       &, dleaf_in, dwood_in, droot_in, dsap_in, dheart_in, dsto_in&
       &, cleaf_out, cwood_out, croot_out, csap_out, cheart_out, csto_out& !outputs
       &, n_sto_out, p_sto_out&
@@ -88,6 +88,11 @@ module budget_allom
 
       !Soil
       real(r_8),intent(in) :: wmax_in ! Saturation point
+
+      ! Chronological leaf C history (kgC/m2).
+      ! First dimension: age in days; second dimension: original PLS index.
+      ! Preserved between daily calls; only woody PLSs use this history.
+      real(r_8),dimension(:,:),intent(inout) :: leaf_age_history
 
       !Vegetation pools
       real(r_8),dimension(3,npls),intent(in) :: cleaf_in
