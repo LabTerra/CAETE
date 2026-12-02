@@ -509,6 +509,10 @@ class grd:
         self.vp_csto_alom    = None #storage
         self.vp_ocp_allom    = None #coefficient occupation
 
+        # Chronological leaf-age tracking for woody PLSs
+        self.leaf_age_carbon_allom = None
+        self.leaf_age_limits_allom = None
+
         #vegetation pools for alloc allom
             #vars in grid cell scale (CWM computed inside budget)
         #veg pools
@@ -535,7 +539,48 @@ class grd:
         self.rm_allom  = None
         self.rg_allom  = None
 
+    def _init_leaf_age_allom(self):
+        """Initialize leaf-age tracking for woody PLSs in the allometric model.
+        Each PLS has a fixed SLA-derived leaf longevity (tleaf).
+        Leaf C is stored by chronological age, preserving the initial biomass
+        of the three cohorts: young, mature and old.
+        """
+        # Get SLA trait (mm2/mg) and identify woody PLSs (awood > 0)
+        sla = self.pls_table[17, :]
+        woody = self.pls_table[6, :] > 0.0
 
+        # Calculate leaf longevity from SLA: leaf_long(SLA) [months] -> tleaf [days]
+        tleaf = np.zeros(npls, dtype=np.int32)
+        tleaf[woody] = np.ceil(138.35 * sla[woody] ** (-1.128) * (365.25 / 12.0)).astype(np.int32)
+
+        # Define chronological age boundaries for each PLS:
+        # Young:  0 <= age < tleaf/6
+        # Mature: tleaf/6 <= age < 2*tleaf/3
+        # Old:    2*tleaf/3 <= age < tleaf
+        # Litter: age >= tleaf
+        # The second boundary corresponds to the onset of senescence (age_crit).
+        limits = np.zeros((3, npls), dtype=np.int32)
+        limits[0, woody] = np.ceil(tleaf[woody] / 6.0).astype(np.int32)
+        limits[1, woody] = np.ceil(2.0 * tleaf[woody] / 3.0).astype(np.int32)
+        limits[2, woody] = tleaf[woody]
+        self.leaf_age_limits_allom = limits
+
+        # Allocate daily leaf-age history (kgC/m2).
+        # Rows represent leaf age in days; columns represent individual PLSs.
+        # Grasses remain zero because they do not use age-differentiated leaf cohorts.
+        history = np.zeros((max(1, int(tleaf.max())), npls), dtype=np.float64, order="F")
+
+        # Distribute initial leaf C uniformly across the ages of each cohort.
+        # Preserve the initial young, mature and old biomass (1/3 each for woody PLSs).
+        for p in np.where(woody)[0]:
+            boundaries = (0, limits[0, p], limits[1, p], limits[2, p])
+            for cohort in range(3):
+                start, end = boundaries[cohort:cohort + 2]
+                history[start:end, p] = self.vp_cleaf_allom[cohort, p] / (end - start)
+
+        # Store the age distribution and verify initial leaf carbon conservation.
+        self.leaf_age_carbon_allom = history
+        assert np.allclose(history.sum(axis=0)[woody], self.vp_cleaf_allom[:, woody].sum(axis=0))
 
     def _allocate_output_nosave(self, n):
         """allocate space for some tracked variables during spinup
@@ -1019,6 +1064,10 @@ class grd:
         self.vp_cleaf_allom = np.zeros((3, npls), order='F')
         self.vp_cleaf_allom[:, self.pls_table[6, :] > 0.0] = 1.0 / 3.0
         self.vp_cleaf_allom[1, self.pls_table[6, :] == 0.0] = 1.0
+
+        # Initialize chronological leaf-age tracking for woody PLSs
+        self._init_leaf_age_allom()
+
         self.vp_croot_allom = np.zeros(shape=(npls,), order='F') + 0.8
         self.vp_csap_allom = np.zeros(shape=(npls,), order='F') + 0.1
         self.vp_cheart_allom = np.zeros(shape=(npls,), order='F') + 0.0

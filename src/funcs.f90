@@ -176,14 +176,14 @@ contains
 
       if(ph .lt. 0.0) ph = 0.0
 
-      print *, '===== GPP COHORT CHECK ====='
-      print *, 'Leaf carbon:', cleaf(:)
-      print *, 'Total LAI:', leaf_area_index(cleaf(:), sla)
-      print *, 'Sunlit area factor:', f4sun
-      print *, 'Shaded area factor:', f4shade
-      print *, 'GPP by cohort:', ph_aux(:)
-      print *, 'Total GPP:', ph
-      print *, '============================'
+      !print *, '===== GPP COHORT CHECK ====='
+      !print *, 'Leaf carbon:', cleaf(:)
+      !print *, 'Total LAI:', leaf_area_index(cleaf(:), sla)
+      !print *, 'Sunlit area factor:', f4sun
+      !print *, 'Shaded area factor:', f4shade
+      !print *, 'GPP by cohort:', ph_aux(:)
+      !print *, 'Total GPP:', ph
+      !print *, '============================'
 
    end function gross_ph
 
@@ -901,7 +901,7 @@ contains
 
       ! LEAF AGE EFFECT ON PHOTOSYNTHESIS
       ! ==========================================================
-      real(r_8), dimension(3) :: umol_penalties = (/-0.4, 1.0, 0.6/) !Penalization in photosynthesis for each cohort, defined by Wu et al (2016) and Albert et al (2018)
+      real(r_8),dimension(3) :: umol_penalties = (/-0.4, 1.0, 0.6/) !Penalization in photosynthesis for each cohort, defined by Wu et al (2016) and Albert et al (2018)
       real(r_8),dimension(3) :: leaf_age
       real(r_8),dimension(3) :: penalization_by_age
       real(r_8) :: age_crit
@@ -919,9 +919,9 @@ contains
       do i = 1,3
          penalization_by_age(i) = leaf_age_factor(umol_penalties(i), age_crit, leaf_age(i))
       enddo
-      print*,'fa young',penalization_by_age(1)
-      print*,'fa mature',penalization_by_age(2)
-      print*,'fa old',penalization_by_age(3)
+      !print*,'fa young',penalization_by_age(1)
+      !print*,'fa mature',penalization_by_age(2)
+      !print*,'fa old',penalization_by_age(3)
       ! ==========================================================
 
       nbio2 = nbio !nrubisco(leaf_turnover, nbio)
@@ -1087,16 +1087,16 @@ contains
          f1ab_shade(:) = max(0.0D0, f1_shade_base)
       endif
 
-      print*,'SUN base:',f1_sun_base
-      print*,'SHADE base:',f1_shade_base
-      ! Sunlit photosynthesis (mol CO2 m-2 s-1)
-      print*,'SUN young:',f1ab_sun(1)
-      print*,'SUN mature:',f1ab_sun(2)
-      print*,'SUN old:',f1ab_sun(3)
-      ! Shaded photosynthesis (mol CO2 m-2 s-1)
-      print*,'SHADE young:',f1ab_shade(1)
-      print*,'SHADE mature:',f1ab_shade(2)
-      print*,'SHADE old:',f1ab_shade(3)
+      !print*,'SUN base:',f1_sun_base
+      !print*,'SHADE base:',f1_shade_base
+      !> Sunlit photosynthesis (mol CO2 m-2 s-1)
+      !print*,'SUN young:',f1ab_sun(1)
+      !print*,'SUN mature:',f1ab_sun(2)
+      !print*,'SUN old:',f1ab_sun(3)
+      !> Shaded photosynthesis (mol CO2 m-2 s-1)
+      !print*,'SHADE young:',f1ab_shade(1)
+      !print*,'SHADE mature:',f1ab_shade(2)
+      !print*,'SHADE old:',f1ab_shade(3)
 
       f1ab(:) = f1ab_sun(:)
       ! light limited rate of the sunlit leaves at the daily mean irradiance (diagnostic)
@@ -1197,7 +1197,7 @@ contains
 
       ! LEAF AGE EFFECT ON PHOTOSYNTHESIS
       ! ==========================================================
-      real(r_8), dimension(3) :: umol_penalties = (/-0.4, 1.0, 0.6/) !Penalization in photosynthesis for each cohort, defined by Wu et al (2016) and Albert et al (2018)
+      real(r_8),dimension(3) :: umol_penalties = (/-0.4, 1.0, 0.6/) !Penalization in photosynthesis for each cohort, defined by Wu et al (2016) and Albert et al (2018)
       real(r_8),dimension(3) :: leaf_age
       real(r_8),dimension(3) :: penalization_by_age
       real(r_8) :: age_crit
@@ -1215,9 +1215,9 @@ contains
       do i = 1,3
          penalization_by_age(i) = leaf_age_factor(umol_penalties(i), age_crit, leaf_age(i))
       enddo
-      print*,'fa young',penalization_by_age(1)
-      print*,'fa mature',penalization_by_age(2)
-      print*,'fa old',penalization_by_age(3)
+      !print*,'fa young',penalization_by_age(1)
+      !print*,'fa mature',penalization_by_age(2)
+      !print*,'fa old',penalization_by_age(3)
       ! ==========================================================
 
       nbio2 = nbio !nrubisco(leaf_turnover, nbio)
@@ -1381,16 +1381,16 @@ contains
          f1ab_shade(:) = max(0.0D0, f1_shade_base)
       endif
 
-      print*,'SUN base:',f1_sun_base
-      print*,'SHADE base:',f1_shade_base
-      ! Sunlit photosynthesis (mol CO2 m-2 s-1)
-      print*,'SUN young:',f1ab_sun(1)
-      print*,'SUN mature:',f1ab_sun(2)
-      print*,'SUN old:',f1ab_sun(3)
-      ! Shaded photosynthesis (mol CO2 m-2 s-1)
-      print*,'SHADE young:',f1ab_shade(1)
-      print*,'SHADE mature:',f1ab_shade(2)
-      print*,'SHADE old:',f1ab_shade(3)
+      !print*,'SUN base:',f1_sun_base
+      !print*,'SHADE base:',f1_shade_base
+      !> Sunlit photosynthesis (mol CO2 m-2 s-1)
+      !print*,'SUN young:',f1ab_sun(1)
+      !print*,'SUN mature:',f1ab_sun(2)
+      !print*,'SUN old:',f1ab_sun(3)
+      !> Shaded photosynthesis (mol CO2 m-2 s-1)
+      !print*,'SHADE young:',f1ab_shade(1)
+      !print*,'SHADE mature:',f1ab_shade(2)
+      !print*,'SHADE old:',f1ab_shade(3)
 
       f1ab(:) = f1ab_sun(:)
       ! light limited rate of the sunlit leaves at the daily mean irradiance (diagnostic)
