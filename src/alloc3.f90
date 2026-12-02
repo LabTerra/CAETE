@@ -57,6 +57,7 @@ module alloc3
    public :: leaf_req_calc3             ! (f) leaf mass requirement to satisfy the pipe model
    public :: diameter_from_height       ! (f) diameter consistent with height_from_stem_carbon's own H-D relation
    public :: crown_area_from_diameter   ! (f) crown area (m2), capped at crown_area_max (funcs.f90 pls_allometry)
+   public :: advance_leaf_age_cohorts   ! updates daily leaf age distribution and reconstructs cohorts for woody PLSs
 
    contains
 
@@ -545,6 +546,85 @@ module alloc3
 
    end subroutine nutrient_turnover
 
+   !=====================================================================================================
+   !> SUBROUTINE advance_leaf_age_cohorts: 
+   !> Update the chronological age distribution of leaf C for a single woody PLS
+   !  Grasses keep a single leaf carbon pool.
+   !
+   ! Leaf C is tracked in daily age classes. Each element of age_history represents the C stored in leaves
+   ! of a particular chronological age. Three cohorts are defined according to leaf longevity:
+   !     Young:   0          <= age < tleaf/6
+   !     Mature:  tleaf/6    <= age < 2*tleaf/3
+   !     Old:     2*tleaf/3  <= age < tleaf
+   !
+   ! DAILY UPDATE:
+   !   1. Remove C lost through starvation, oldest leaves first.
+   !   2. Transfer leaves reaching maximum longevity to litter.
+   !   3. Advance surviving leaves by one chronological day.
+   !   4. Add newly produced leaf C to the youngest age class.
+   !   5. Recalculate young, mature and old biomass from age_history.
+   !=====================================================================================================
+
+   subroutine advance_leaf_age_cohorts(age_history, age_limits, growth, starvation, cohorts, litter)
+
+      implicit none
+
+      real(r_8), dimension(:), intent(inout) :: age_history  !kgC/m2 - leaf C distributed by chronological age
+      integer(i_4), dimension(3), intent(in) :: age_limits   !days - young, mature and old cohort boundaries
+      real(r_8), intent(in) :: growth, starvation            !kgC/m2 - daily leaf growth and starvation losses
+      real(r_8), dimension(3), intent(out) :: cohorts        !kgC/m2 - updated young, mature and old leaf C
+      real(r_8), intent(out) :: litter                       !kgC/m2 - leaf C lost through senescence
+
+      integer(i_4) :: i, young_end, mature_end, tleaf        !days - age indices and cohort boundaries
+      real(r_8) :: remaining, removed                        !kgC/m2 - remaining starvation demand and C removed
+
+      ! Age boundaries for each PLS.
+      young_end = age_limits(1)
+      mature_end = age_limits(2)
+      tleaf = age_limits(3)
+
+      ! Validate age boundaries and history allocation.
+      if (young_end < 1 .or. mature_end <= young_end .or. tleaf <= mature_end) then
+         error stop 'Invalid leaf age limits'
+      endif
+      if (size(age_history) < tleaf) error stop 'Leaf history is too short'
+
+      ! STEP 1: Remove carbon during starvation
+      ! Older leaves are removed first, preserving younger leaves
+      ! Removal continues until the requested carbon loss is satisfied
+      remaining = max(0.0D0, starvation)
+
+      do i = tleaf, 1, -1
+         removed = min(remaining, age_history(i))
+         age_history(i) = age_history(i) - removed
+         remaining = remaining - removed
+         if (remaining <= 0.0D0) exit
+      enddo
+
+      ! STEP 2: Chronological senescence
+      ! Leaves that have reached their maximum longevity are removed
+      ! from the living biomass and transferred to litter.
+      litter = age_history(tleaf)
+
+      ! STEP 3: Advance leaf age
+      ! Shift surviving carbon by one day. The oldest age cohort is
+      ! overwritten after its carbon has been assigned to litter.
+      do i = tleaf, 2, -1
+         age_history(i) = age_history(i-1)
+      enddo
+
+      ! STEP 4: Introduce new leaves
+      ! Daily leaf production enters the youngest cohort.
+      age_history(1) = max(0.0D0, growth)
+
+      ! STEP 5: Reconstruct leaf cohorts
+      ! Cohort biomass is calculated from the chronological history,
+      ! ensuring that each leaf belongs to exactly one stage.
+      cohorts(1) = sum(age_history(1:young_end))
+      cohorts(2) = sum(age_history(young_end+1:mature_end))
+      cohorts(3) = sum(age_history(mature_end+1:tleaf))
+   end subroutine advance_leaf_age_cohorts
+
    !==========================================================================
    ! Gradual daily allocation with labile carbon storage for woody PLSs.
    ! height_in is the height computed by the caller in this timestep (the same
@@ -552,6 +632,7 @@ module alloc3
    !==========================================================================
 
    subroutine allocation3(step, ri, p, dt, npp, npp_costs, ts, wsoil, te&
+      &, leaf_age_history, leaf_age_limits&
       &, leaf_in, wood_in, root_in, sap_in, heart_in, sto_in, height_in&
       &, mineral_n, labile_p, on, sop, op, sto_n_in, sto_p_in&
       &, leaf_out, wood_out, root_out, sap_out, heart_out, sto_out&
@@ -564,6 +645,11 @@ module alloc3
       !VARIABLE INPUTS
       real(r_8), dimension(ntraits), intent(in) :: dt !PLS attributes
       integer(i_4), intent(in) :: p, ri, step
+
+      !PHENOLOGY
+      !Chronological leaf C history (kgC/m2) and cohort age boundaries (days)
+      real(r_8), dimension(:), intent(inout) :: leaf_age_history
+      integer(i_4), dimension(3), intent(in) :: leaf_age_limits
 
       real(r_8), dimension(3), intent(in) :: leaf_in !kgC/m2
       real(r_8), intent(in) :: wood_in, root_in, sap_in, heart_in, sto_in !kgC/m2

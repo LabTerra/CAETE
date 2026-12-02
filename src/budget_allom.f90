@@ -30,7 +30,7 @@ module budget_allom
  
    subroutine daily_budget_allom(step, dt, w1, w2, wmax_in, ts, temp, p0, ipar, rh, rnet&
       &, mineral_n, labile_p, on, sop, op, n_sto_in, p_sto_in, uptk_costs_in, catm&
-      &, leaf_age_history, cleaf_in, cwood_in, croot_in, csap_in, cheart_in, csto_in&
+      &, leaf_age_history, leaf_age_limits, cleaf_in, cwood_in, croot_in, csap_in, cheart_in, csto_in&
       &, dleaf_in, dwood_in, droot_in, dsap_in, dheart_in, dsto_in&
       &, cleaf_out, cwood_out, croot_out, csap_out, cheart_out, csto_out& !outputs
       &, n_sto_out, p_sto_out&
@@ -89,10 +89,15 @@ module budget_allom
       !Soil
       real(r_8),intent(in) :: wmax_in ! Saturation point
 
-      ! Chronological leaf C history (kgC/m2).
-      ! First dimension: age in days; second dimension: original PLS index.
-      ! Preserved between daily calls; only woody PLSs use this history.
-      real(r_8),dimension(:,:),intent(inout) :: leaf_age_history
+      !Phenology
+      ! Leaf C stored by chronological age (kgC/m2).
+      ! Rows represent age in days; columns represent individual PLSs.
+      ! Only woody PLSs have a chronological leaf history.
+      real(r_8), dimension(:,:), intent(inout) :: leaf_age_history
+      ! Age boundaries (days) separating young, mature and old leaves.
+      ! Each column contains the three boundaries for one PLS:
+      ! young-to-mature, mature-to-old, and maximum leaf longevity.
+      integer(i_4), dimension(3,npls), intent(in) :: leaf_age_limits
 
       !Vegetation pools
       real(r_8),dimension(3,npls),intent(in) :: cleaf_in
@@ -644,7 +649,8 @@ module budget_allom
 
          if (dt1(7) .gt. 0.0D0) then
             call allocation3(step, ri, p, dt1, nppa(p), uptk_costs_in(ri), soil_temp, w, evap(p) / 86400.0D0&
-               &,cleaf_pls(:,ri), cwood_pls(ri), croot_pls(ri), csap_pls(ri), cheart_pls(ri), csto_aux, height_pls(p)&
+               &,leaf_age_history(:,ri), leaf_age_limits(:,ri), cleaf_pls(:,ri), cwood_pls(ri), croot_pls(ri)&
+               &,csap_pls(ri), cheart_pls(ri), csto_aux, height_pls(p)&
                &,mineral_n, labile_p, on, sop, op, n_sto_pls(ri), p_sto_pls(ri)&
                &,cleaf_pls2(:,p), cwood_pls2(p), croot_pls2(p), csap_pls2(p), cheart_pls2(p), csto_pls2(p)&
                &,n_sto_pls2(p), p_sto_pls2(p), litter_l(p), litter_fr(p), cwd(p)&

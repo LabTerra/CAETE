@@ -1951,6 +1951,7 @@ class grd:
                     uptk_costs_allom,
                     co2,
                     self.leaf_age_carbon_allom,
+                    self.leaf_age_limits_allom,
                     cleaf_allom,
                     cwood_allom,
                     croot_allom,
