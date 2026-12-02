@@ -441,14 +441,14 @@ contains
         ! Previously: gross_ph(f1, cl1_prod, sla) used a single rate for both fractions.
         ph =  gross_ph(f1_sun(:), f1_shade(:), cl1_prod(:), sla)  ! kg m-2 year-1
 
-        print *, '===== PHENOLOGY DIAGNOSTIC ====='
-        print *, 'Leaf carbon by cohort:', cl1_prod(:)
-        print *, 'Total leaf carbon:', sum(cl1_prod(:))
-        print *, 'Sunlit rates after f5:', f1_sun(:)
-        print *, 'Shaded rates after f5:', f1_shade(:)
-        print *, 'Water stress factor:', f5
-        print *, 'Canopy GPP:', ph
-        print *, '==============================='
+        !print *, '===== PHENOLOGY DIAGNOSTIC ====='
+        !print *, 'Leaf carbon by cohort:', cl1_prod(:)
+        !print *, 'Total leaf carbon:', sum(cl1_prod(:))
+        !print *, 'Sunlit rates after f5:', f1_sun(:)
+        !print *, 'Shaded rates after f5:', f1_shade(:)
+        !print *, 'Water stress factor:', f5
+        !print *, 'Canopy GPP:', ph
+        !print *, '==============================='
     
     !     Autothrophic respiration
     !     ========================

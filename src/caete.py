@@ -1968,7 +1968,14 @@ class grd:
                 # Create a dict with the function output
                 daily_output_allom = catch_out_budget_allom(out_allom)
 
-                self.vp_lsid = np.where(daily_output_allom['ocpavg'] > 0.0)[0]
+                # Clear leaf-age history for PLSs that are no longer active.
+                # This only resets the chronological state; it does not change
+                # the original carbon or mortality calculations.
+                living_pls = np.where(daily_output_allom['ocpavg'] > 0.0)[0]
+                inactive_pls = np.setdiff1d(self.vp_lsid, living_pls)
+                self.leaf_age_carbon_allom[:, inactive_pls] = 0.0
+
+                self.vp_lsid = living_pls
                 self.vp_ocp_allom = daily_output_allom['ocpavg'][self.vp_lsid]
                 self.ls[step] = self.vp_lsid.size
                 
@@ -1995,6 +2002,23 @@ class grd:
                     self.vp_cleaf_allom[1, self.pls_table[6, self.vp_lsid] == 0.0] = 1.0
                     self.vp_croot_allom = np.zeros(shape=(npls,), order='F') + 0.8
                     self.vp_csto_allom = np.zeros(shape=(npls,), order='F') + 0.1
+
+                    # Reset leaf-age history after gridcell repopulation.
+                    # New woody PLSs start with their own leaf-age distribution,
+                    # without carrying over carbon from the previous population.
+                    # Initial leaf C is distributed uniformly within each cohort
+                    # (young, mature and old), preserving its original biomass.
+                    # Grasses do not use chronological leaf-age tracking.
+                    self.leaf_age_carbon_allom.fill(0.0)
+
+                    for idx, p in enumerate(self.vp_lsid):
+                        if self.pls_table[6, p] == 0.0:
+                            continue
+
+                        boundaries = (0, *self.leaf_age_limits_allom[:, p])
+                        for cohort in range(3):
+                            start, end = boundaries[cohort:cohort + 2]
+                            self.leaf_age_carbon_allom[start:end, p] = self.vp_cleaf_allom[cohort, idx] / (end - start)
 
                     #wood tissues = 0 when grass
                     self.vp_cheart_allom = np.zeros(shape=(npls,), order='F')

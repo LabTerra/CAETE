@@ -615,7 +615,9 @@ module alloc3
 
       ! STEP 4: Introduce new leaves
       ! Daily leaf production enters the youngest cohort.
-      age_history(1) = max(0.0D0, growth)
+      ! Any remaining starvation demand is removed from new growth.
+      age_history(1) = max(0.0D0, growth - remaining)
+      !age_history(1) = max(0.0D0, growth)
 
       ! STEP 5: Reconstruct leaf cohorts
       ! Cohort biomass is calculated from the chronological history,
@@ -713,16 +715,14 @@ module alloc3
       real(r_8) :: delta_leaf, delta_root, delta_sapwood
       real(r_8) :: leaf_mass_new, root_mass_new, sapwood_mass_new, heartwood_mass_new
 
+      !PEHENOLOGY INTERNAL VARIABLES
+      real(r_8), dimension(3) :: leaf_cohort_age  !kgC/m2 - leaf biomass reconstructed from chronological ages
+      real(r_8) :: leaf_litter_age                !kgC/m2 - leaf C lost through chronological senescence
       ! Leaf carbon biomass by age cohort (young, mature, old), in gC/individual
       real(r_8), dimension(3) :: leaf_cohort_ind  ! Initial biomass
       real(r_8), dimension(3) :: leaf_cohort_new  ! Updated biomass
 
       real(r_8) :: starvation_share, leaf_starv, root_starv, sap_starv, sap_to_heart
-      real(r_8) :: remaining_leaf_starv  ! Leaf carbon deficit remaining after cohort removal (gC/individual)
-
-      ! Carbon transfers between leaf age cohorts (gC/individual)
-      real(r_8) :: young_to_mature, mature_to_old
-      real(r_8) :: leaf_residence_years
 
       real(r_8) :: storage_after_alloc
       real(r_8) :: leaf_turn, root_turn, sap_turn, sto_turn, heart_turn, sap_to_heart_turn
@@ -966,25 +966,11 @@ module alloc3
          sap_starv  = min(starvation_share, sapwood_mass_new)
          sap_to_heart = sap_starv
 
-         ! Remove leaf carbon preferentially from older cohorts.
-         ! Priority: old -> mature -> young.
-         remaining_leaf_starv = leaf_starv
-
-         ! Old leaves
-         leaf_cohort_new(3) = leaf_cohort_new(3) - min(remaining_leaf_starv, leaf_cohort_new(3))
-         remaining_leaf_starv = max(0.0D0, leaf_starv - (leaf_mass_new - sum(leaf_cohort_new(:))))
-
-         ! Mature leaves, if necessary
-         leaf_cohort_new(2) = leaf_cohort_new(2) - min(remaining_leaf_starv, leaf_cohort_new(2))
-         remaining_leaf_starv = max(0.0D0, leaf_starv - (leaf_mass_new - sum(leaf_cohort_new(:))))
-
-         ! Young leaves, only if necessary
-         leaf_cohort_new(1) = leaf_cohort_new(1) - min(remaining_leaf_starv, leaf_cohort_new(1))
-
-         ! Update total leaf biomass
-         leaf_mass_new = sum(leaf_cohort_new(:))
-         root_mass_new      = root_mass_new      - root_starv
-         sapwood_mass_new   = sapwood_mass_new   - sap_starv
+         ! Leaf starvation is applied to the chronological age history
+         ! by advance_leaf_age_cohorts(), removing the oldest leaves first.
+         leaf_mass_new      = leaf_mass_new - leaf_starv
+         root_mass_new      = root_mass_new - root_starv
+         sapwood_mass_new   = sapwood_mass_new - sap_starv
          heartwood_mass_new = heartwood_mass_new + sap_to_heart
       endif
 
@@ -994,30 +980,39 @@ module alloc3
       storage_after_alloc = storage_after_npp - carbon_to_allocate - rg_growth + ctonfix_refund
 
       !--------------------------------------------------------------------
-      ! Continuous compartment turnover (annual rates converted to a daily
-      ! loss via dt_years = 1/year_days). Sapwood turnover becomes heartwood.
-      ! Leaf turnover (yr-1) = 12 / leaf longevity (months), from the SLA
-      ! trait (leaf_long, Sakschewsky et al. 2016), as in allocation.f90.
+      ! Daily turnover and chronological leaf aging.
+      ! Leaf C is tracked by age, with SLA-derived longevity (leaf_long,
+      ! Sakschewsky et al. 2016). Leaves transition from young to mature
+      ! at tleaf/6, enter the old cohort at 2*tleaf/3, and become litter
+      ! upon reaching tleaf. Starvation removes the oldest leaves first.
+      ! Root, sapwood, storage and heartwood retain continuous turnover
+      ! rates, converted from annual to daily using dt_years.
+      ! Sapwood turnover contributes to heartwood.
       !--------------------------------------------------------------------
-      !--------------------------------------------------------------------
-      ! Continuous compartment turnover (annual rates converted to a daily
-      ! loss via dt_years = 1/year_days). Sapwood turnover becomes heartwood.
-      ! Leaf turnover is based on leaf longevity (months), derived from the
-      ! SLA trait (leaf_long, Sakschewsky et al. 2016).
-      ! Leaf phenology considers three age cohorts (young, mature, old).
-      ! Carbon moves from young to mature (tleaf/6), then to old (4*tleaf/6).
-      ! Only old leaves contribute to litter, with turnover rate 1/tleaf,
-      ! following the previous phenology formulation in allocation.f90.
-      !--------------------------------------------------------------------
-      ! Leaf longevity in years
-      leaf_residence_years = leaf_long(dt(18)) / 12.0D0
-      ! Young -> Mature
-      young_to_mature = min(leaf_cohort_new(1), leaf_cohort_new(1) * dt_years / (leaf_residence_years * (1.0D0/6.0D0)))
-      ! Mature -> Old
-      mature_to_old = min(leaf_cohort_new(2), leaf_cohort_new(2) * dt_years / (leaf_residence_years * (4.0D0/6.0D0)))
-      ! Old -> Litter (same turnover rate as your previous allocation.f90)
-      leaf_turn = min(leaf_cohort_new(3), leaf_cohort_new(3) * dt_years / leaf_residence_years)
-      ! Other compartments
+
+      ! TEST: Verify leaf history and cohort biomass before daily aging
+      if (abs(sum(leaf_age_history) - sum(leaf_in)) > 1.0D-8) then
+         print*, 'Leaf history mismatch before aging'
+         print*, 'PLS:', ri, 'Day:', step
+         print*, 'History C (kgC/m2):', sum(leaf_age_history)
+         print*, 'Cohort C (kgC/m2):', sum(leaf_in)
+         error stop 'Leaf history and biomass are not synchronized'
+      endif
+
+      ! Update chronological leaf ages using daily growth and starvation.
+      call advance_leaf_age_cohorts(leaf_age_history, leaf_age_limits&
+         &, delta_leaf*dens_in/1.0D3, leaf_starv*dens_in/1.0D3&
+         &, leaf_cohort_age, leaf_litter_age)
+
+      ! TEST: Verify chronological leaf carbon conservation.
+      if (abs(sum(leaf_cohort_age) + leaf_litter_age &
+         &- (sum(leaf_in) + (delta_leaf-leaf_starv)*dens_in/1.0D3)) > 1.0D-8) then
+         error stop 'Chronological leaf carbon balance mismatch'
+      endif
+
+      ! Convert updated cohorts and senescence flux to gC/individual.
+      leaf_cohort_new(:) = leaf_cohort_age(:)*1.0D3/dens_in
+      leaf_turn = leaf_litter_age*1.0D3/dens_in
       root_turn  = min(root_mass_new,      root_mass_new      * r_turnover   * dt_years)
       sap_turn   = min(sapwood_mass_new,   sapwood_mass_new   * s_turnover   * dt_years)
       sto_turn   = min(storage_after_alloc, storage_after_alloc * sto_turnover * dt_years)
@@ -1025,10 +1020,6 @@ module alloc3
 
       sap_to_heart_turn = sap_turn
 
-      ! Update leaf carbon by age cohort (gC/individual)
-      leaf_cohort_new(1) = leaf_cohort_new(1) - young_to_mature
-      leaf_cohort_new(2) = leaf_cohort_new(2) + young_to_mature - mature_to_old
-      leaf_cohort_new(3) = leaf_cohort_new(3) + mature_to_old - leaf_turn
       ! Update total biomass for allometry
       leaf_mass_new      = sum(leaf_cohort_new(:))
       root_mass_new      = root_mass_new      - root_turn
