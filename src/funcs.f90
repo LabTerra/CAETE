@@ -139,7 +139,7 @@ contains
       ! This assumes the same relative light exposure for all cohorts,
       ! without explicitly representing vertical leaf distribution.
       
-      use types, only: r_4, r_8
+      use types, only: r_8
       !implicit none
 
       ! f1sun : assimilation rate of sun leaves   (molCO2 m-2 s-1)
@@ -152,7 +152,7 @@ contains
 
       real(r_8) :: f4sun, f4shade, cleaf_total
       real(r_8),dimension(3) :: cohort_frac
-      real(r_4),dimension(3) :: ph_aux
+      real(r_8),dimension(3) :: ph_aux
 
       ! Fraction of total leaf carbon in each cohort
       cleaf_total = sum(max(cleaf(:), 0.0D0))
@@ -170,7 +170,7 @@ contains
       ! Replaces the previous: f1*(f4sun+f4shade)
       ! Weight cohort photosynthesis by its fraction of leaf carbon,
       ! where cohort_fract prevent the use of repeated full canopy area
-      ph_aux(:) = real(0.012D0 * 31557600.0D0 * cohort_frac(:) * (f1sun(:)*f4sun + f1shade(:)*f4shade), r_4)
+      ph_aux(:) = real(0.012D0 * 31557600.0D0 * cohort_frac(:) * (f1sun(:)*f4sun + f1shade(:)*f4shade), r_8)
       !ph_aux(:) = real((0.012D0 * 31557600.0D0 * (f1sun(:)*f4sun + f1shade(:)*f4shade)), r_8)
       ph = sum(ph_aux(:))
 
@@ -1087,16 +1087,16 @@ contains
          f1ab_shade(:) = max(0.0D0, f1_shade_base)
       endif
 
-      !print*,'SUN base:',f1_sun_base
-      !print*,'SHADE base:',f1_shade_base
+      print*,'SUN base:',f1_sun_base
+      print*,'SHADE base:',f1_shade_base
       !> Sunlit photosynthesis (mol CO2 m-2 s-1)
-      !print*,'SUN young:',f1ab_sun(1)
-      !print*,'SUN mature:',f1ab_sun(2)
-      !print*,'SUN old:',f1ab_sun(3)
+      print*,'SUN young:',f1ab_sun(1)
+      print*,'SUN mature:',f1ab_sun(2)
+      print*,'SUN old:',f1ab_sun(3)
       !> Shaded photosynthesis (mol CO2 m-2 s-1)
-      !print*,'SHADE young:',f1ab_shade(1)
-      !print*,'SHADE mature:',f1ab_shade(2)
-      !print*,'SHADE old:',f1ab_shade(3)
+      print*,'SHADE young:',f1ab_shade(1)
+      print*,'SHADE mature:',f1ab_shade(2)
+      print*,'SHADE old:',f1ab_shade(3)
 
       f1ab(:) = f1ab_sun(:)
       ! light limited rate of the sunlit leaves at the daily mean irradiance (diagnostic)
