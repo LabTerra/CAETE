@@ -241,9 +241,10 @@ def plan_withdrawal(pools, donors, ocp, c_in, removal_mode="ocp", cmin=CMIN):
         #& (do NumPy) garante que as duas condiçõescá sejam verificadas para retornar True (ou seja, o resultado é um array booleano)
         leaf_bad = (leaf >= cmin) & (leaf * (1.0 - f) < cmin)          #folha cruzaria o limiar de cmin
         root_bad = (root >= cmin) & (root * (1.0 - f) < cmin)          #raiz cruzaria o limiar de cmin
+        #ADICIONAR VERIFICACAO DE C NOS POOLS HEART E SAP
         #retorna array booleano, com base se uma OU (|) outra condição for atendida
         bad = (f >= 1.0) | leaf_bad | root_bad                         #f >= 1 -> doaria todo (ou mais que todo) o seu C
-        #bad.any() é True se houver pelo menos um True no array. if not bad.any(), se nehuma PLS violou nada
+        #bad.any() é True se houver pelo menos um True no array. if not bad.any(), se nehuma PLS violou nada (array com apenas FALSE)
         if not bad.any():
             return dict(donors=eligible, frac=f, removed=r,
                         excluded=np.array(sorted(excluded), dtype=int))#se o loop terminar na primeira iteração (i.e., todas as PLS são viáveis), em excluded haverá uma array vazia

@@ -384,6 +384,8 @@ class grd:
         self.neighbours = None
 
         self.ls = None          # Number of surviving plss//
+        #criação da variável seedlings_bank (recrutamento)
+        self.seedlings_bank = None
         self.grid_filename = f"gridcell{self.xyname}" 
         self.out_dir = Path(
             "../outputs/{}/gridcell{}/".format(dump_folder, self.xyname)).resolve()
@@ -535,7 +537,7 @@ class grd:
         self.rm_allom  = None
         self.rg_allom  = None
 
-
+    #posso criar todas as funções do recrutamento durante a criação do objeto grd
 
     def _allocate_output_nosave(self, n):
         """allocate space for some tracked variables during spinup
@@ -1231,7 +1233,7 @@ class grd:
             # Set light competition flag in Fortran module
             gp.light_comp = 1 if light_competition else 0
 
-        for s in range(spin):
+        for s in range(spin): #função de recrutamento entra nesse loop
             
             if ABORT:
                 pID = os.getpid()
@@ -1245,7 +1247,7 @@ class grd:
                 self._allocate_output_nosave(steps.size)
                 self.save = False
             
-            for step in range(steps.size): #make the loop for the size of array (number of years to be simulated)
+            for step in range(steps.size): #make the loop for the size of array (number of days to be simulated)
                 # print('STEP', step)
                 #both
                 if fix_co2_p:
@@ -1635,6 +1637,7 @@ class grd:
                         fix_co2 = None,
                         save = True,
                         nutri_cycle = False,
+                        recruitment = False, #False por padrão, True quando houver o evento
                         light_competition=True):
             
         """ start_date [str]   "yyyymmdd" Start model execution
@@ -1754,6 +1757,10 @@ class grd:
             pls_table_run = np.asfortranarray(self.pls_table.copy())
             pls_table_run[16, :] = 0.0
 
+        #criação do banco de plantulas antes do primeiro dia da simulacao (antes do loop for steps)
+        if recruitment:
+            self.seedlings_bank = self.vp_lsid.copy() #verificar se precisa colocar o .copy() ou pode ser direto
+
         for s in range(spin):
             
             if ABORT:
@@ -1768,7 +1775,7 @@ class grd:
                 self._allocate_output_nosave(steps.size)
                 self.save = False
 
-            for step in range(steps.size): #make the loop for the size of array (number of years to be simulated)
+            for step in range(steps.size): #make the loop for the size of array (number of days to be simulated)
               
                 if fix_co2_p:
                     pass
@@ -1792,7 +1799,11 @@ class grd:
 
                     co2 += next_year
 
-                
+                #chamada das funcoes de recrutamento
+            #   if recruitment and dia == 1: #corrigir isso
+                    #adicionar as chamadas das funções de recrutamento criadas em class grd:
+                    #por estar nessa parte do código, as funções de recrutamento usam os objetos .self do passo de tempo anterior
+
                 # Update soil temperature (used in maintenance respiration)
                 self.soil_temp = st.soil_temp(self.soil_temp, temp[step])
 

@@ -410,8 +410,9 @@ def zip_gridtime(grd_pool, interval):
 
 def apply_funX(grid:grd, brk:list, allometry = allom)->grd:
     if allom:
-        grid.run_caete_allom(brk[0], brk[1], save = True, nutri_cycle=allom_nutri)
-    else:
+        #nessa chamada, passar o banco de plantulas (e.g., recruitment = True -> False para o restante)
+        grid.run_caete_allom(brk[0], brk[1], save = True, nutri_cycle=allom_nutri, recruitment = True)
+    else:                                                                          #exclusivo para o experimento
         grid.run_caete(brk[0], brk[1])
     return grid
 
