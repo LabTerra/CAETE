@@ -48,9 +48,9 @@ print(f"RUNNING CAETÊ with {gp.npls} Plant Life Strategies")
 out_ext = ".pkz"
 npls = gp.npls
 runplotp = False
-#necessário para o RECRUTAMENTO
+#RECRUTAMENTO
 CMIN = gp.cmin
-SEEDLING_C = {       #carbono inicial (kgC/m2) das PLS recrutadas
+SEEDLING_C = {      #carbono inicial (kgC/m2) das PLS recrutadas
     "cleaf": 1.0,
     "croot": 0.8,
     "csto": 0.1,
@@ -1071,20 +1071,19 @@ class grd:
         gc.collect()
         return None
 
-    #INÍCIO das funções necessárias para o RECRUTAMENTO
-
+    #RECRUTAMENTO
     #Lembrar que, em run_caete_allom, preciso criar a variável DATES, que entra como argumento em should_recruit
-    def should_recruit(self, date):
+    def _should_recruit(self, date):
         """True se o evento de recrutamento deve ocorrer neste dia: o primeiro dia de cada mês.
 
         date : data do passo de tempo atual (objeto com o atributo .day, ex.: cftime.datetime
-               ou datetime.date). Em run_caete_allom: dates[step] (ver docstring do módulo)
+            ou datetime.date). Em run_caete_allom: dates[step] (ver docstring do módulo)
         """
         if date is None:
             raise ValueError("should_recruit precisa da data do passo de tempo (argumento date)")
         return date.day == 1  #dia 1 de qualquer mês, independentemente do tamanho do mês ou do calendário
 
-    def select_recruits(self, recruit_frac=1, rng=None):
+    def _select_recruits(self, recruit_frac=1, rng=None):
         """Sorteia, entre as PLS MORTAS do banco de plântulas (self.seedlings_bank), quais serão recrutadas.
 
         recruit_frac : fração (0-1) das PLS mortas do banco recrutada no evento -> 100% por padrão
@@ -1099,7 +1098,7 @@ class grd:
             return np.array([], dtype=int)                         #uma array vazia
         return np.sort(rng.choice(dead_pls, size=n_recruit, replace=False))
 
-    def seedling_carbon(self, recruits, seedling_c=None):
+    def _seedling_carbon(self, recruits, seedling_c=None):
         """C total (kgC/m2) que será injetado nos recrutas (C_in).
 
         recruits   : array retornado de select_recruits, com índices das PLS a serem recrutadas
@@ -1117,10 +1116,10 @@ class grd:
                    + np.where(woody, sc["csap"] + sc["cheart"], 0.0))
         return float(per_recruit.sum())
 
-    def withdrawal_weights(self, donors, proportional=True):
+    def _withdrawal_weights(self, donors, proportional=True):
         """Pesos normalizados de cada doadora na retirada de C.
 
-        donors       : índices REAIS das PLS doadoras elegíveis
+        donors       : índices das PLS doadoras elegíveis
         proportional : True     -> peso_i = ocp_i/ soma(ocp_j)    -> remoção de C diretamente proporcional à ocupação 
                        False    -> peso_i = (1 - ocp_i) / soma(1 - ocp_j)-> remoção de C inversamente proporcional à ocupação
 
@@ -1136,7 +1135,8 @@ class grd:
             return np.full(donors.size, 1.0 / donors.size)
         return raw / total                            
 
-    def plan_withdrawal(pools, donors, ocp, c_in, removal_mode="ocp", cmin=CMIN):
+    #lembra que, em run_caete_allom, preciso criar o dicionário POOLS
+    def _plan_withdrawal(self, pools, c_in, proportional=True):
         """Calcula qual e quanto cada PLS pré-existente doa, sem alterar os pools.
 
         Implementa a verificação de sobrevivência: doadoras cujas folhas e/ou raízes
@@ -1144,13 +1144,11 @@ class grd:
         repetindo até não haver violações (o laço termina porque a cada volta pelo
         menos uma doadora sai do conjunto).
 
-        pools       : dicionário com os arrays inflados dos pools de C
-        donors      : índices de todas as PLS pre-existentes (vp_lsid)
-        ocp         : array INFLADO (tamanho npls) com os coeficientes de ocupação
-                   do dia anterior (zeros nas PLS mortas)
-        c_in        : C total a ser retirado das PLS doadoras
-        removal_mode: mode de retirada de C das PLS doadoras
-        cmin        : quantidade mínima de C nas folhas e/ou raízes que determina a sobrevivência da PLS
+        pools      : dict com os arrays inflados {"cleaf_allom", "croot_allom", "csap_allom", 
+                    "cheart_allom", "csto_allom"}
+        c_in        : C total a ser retirado das PLS doadoras, retornado de seedling_carbon
+        proportional : True     -> peso_i = ocp_i/ soma(ocp_j)    -> remoção de C diretamente proporcional à ocupação 
+                       False    -> peso_i = (1 - ocp_i) / soma(1 - ocp_j)-> remoção de C inversamente proporcional à ocupação
 
         Retorna um dict com
             donors   : índices das PLS que efetivamente doam
@@ -1159,27 +1157,27 @@ class grd:
             excluded : índices das PLS excluídas pela verificação de cmin
         ou None se não há doadora possível (evento deve ser cancelado).
     """
-        eligible = np.asarray(donors, dtype=int).copy() #começa com todas as PLS pré-existentes (vp_lsid). O .copy() garante que, ao remover PLS de eligible, o vp_lsid original não seja afetado. 
+        eligible = np.asarray(self.vp_lsid, dtype=int).copy() #começa com todas as PLS existentes no passo de tempo anterior
         excluded = []
         if c_in <= 0.0:                                 #se não há C a retirar, a função devolve um plano vazio
             return dict(donors=np.array([], dtype=int), frac=np.array([]),
                         removed=np.array([]), excluded=np.array([], dtype=int))
         #o laço para testar quais PLS podem ser de fato doadoras -> executado até que existam PLS que possam doar
         while eligible.size > 0:  
-            w = withdrawal_weights(ocp, eligible, removal_mode)
-            r = c_in * w                                                   #array com C que cada doadora deve pagar durante a doação
-            ctot = sum(pools[k][eligible] for k in DONOR_POOLS)            #array com C total (5 compartimentos - cleaf, croot, csto, csap, cheart) que cada doadora tem no passo de tempo atual
-            with np.errstate(divide="ignore", invalid="ignore"):           #se uma PLS tiver ctot = 0, a divisão daria erro. np.inf marca essa PLS como incapaz de pagar, e ela é excluída
-                f = np.where(ctot > 0.0, r / ctot, np.inf)                 #array com fração do C que cada PLS vai perder (carbono total que a PLS deve pagar/C total atual da PLS)
+            w = self._withdrawal_weights(eligible, proportional=proportional)
+            r = c_in * w                                                    #array com C que cada doadora deve pagar durante a doação
+            ctot = sum(pools[k][eligible] for k in DONOR_POOLS)             #array com C total (5 compartimentos - cleaf, croot, csto, csap, cheart) que cada doadora tem no passo de tempo atual
+            with np.errstate(divide="ignore", invalid="ignore"):            #se uma PLS tiver ctot = 0, a divisão daria erro. np.inf marca essa PLS como incapaz de pagar, e ela é excluída
+                f = np.where(ctot > 0.0, r / ctot, np.inf)                  #array com fração do C que cada PLS vai perder (carbono total que a PLS deve pagar/C total atual da PLS)
 
-            leaf, root = pools["cleaf"][eligible], pools["croot"][eligible]#pega, nos arrays inflados, os valores de folha e raiz só das PLS elegíveis, na ordem de elegible
+            leaf, root = pools["cleaf"][eligible], pools["croot"][eligible]
+                                                                             #pega, nos arrays inflados, os valores de folha e raiz só das PLS elegíveis, na ordem de elegible
             #duas condições, avaliadas para cada PLS, com base na sua biomassa atual e com base na biomassa após a potencial retirada de C
             #& (do NumPy) garante que as duas condiçõescá sejam verificadas para retornar True (ou seja, o resultado é um array booleano)
-            leaf_bad = (leaf >= cmin) & (leaf * (1.0 - f) < cmin)          #folha cruzaria o limiar de cmin
-            root_bad = (root >= cmin) & (root * (1.0 - f) < cmin)          #raiz cruzaria o limiar de cmin
-            #ADICIONAR VERIFICACAO DE C NOS POOLS HEART E SAP
+            leaf_bad = (leaf >= CMIN) & (leaf * (1.0 - f) < CMIN)           #folha cruzaria o limiar de cmin
+            root_bad = (root >= CMIN) & (root * (1.0 - f) < CMIN)           #raiz cruzaria o limiar de cmin
             #retorna array booleano, com base se uma OU (|) outra condição for atendida
-            bad = (f >= 1.0) | leaf_bad | root_bad                         #f >= 1 -> doaria todo (ou mais que todo) o seu C
+            bad = (f >= 1.0) | leaf_bad | root_bad | sap_bad | heart_bad   #f >= 1 -> doaria todo (ou mais que todo) o seu C
             #bad.any() é True se houver pelo menos um True no array. if not bad.any(), se nehuma PLS violou nada (array com apenas FALSE)
             if not bad.any():
                 return dict(donors=eligible, frac=f, removed=r,
@@ -1192,6 +1190,29 @@ class grd:
         #se todas as PLS forem excluidas, não há quem pague c_in e a função retorna None -> recruitment_step cancela o evento de recrutamento
         return None
         #FIM das funções necessárias para o RECRUTAMENTO
+
+    def recruitment(self, date, recruit_frac=1, seedling_c=None, proportional=True, rng=None):
+        """
+        Chamar uma vez por dia, entre o inflar e a chamada ao Fortran.
+        É a execução do processo de recrutamento propriamente dito
+
+        date         : data (mês/dia/ano) do passo de tempo atual
+        recruit_frac : fração de PLS recrutáveis que são selecionadas (0-1)
+        seedlin_c    : dicionário com valores iniciais de C de cada compartimento das PLS
+        proportional : True     -> peso_i = ocp_i/ soma(ocp_j)    -> remoção de C diretamente proporcional à ocupação 
+                       False    -> peso_i = (1 - ocp_i) / soma(1 - ocp_j)-> remoção de C inversamente proporcional à ocupação
+        
+        Modifica os arrays de `pools` in-place quando há evento: primeiro retira C das
+        PLS pré-existentes, depois injeta exatamente a mesma quantidade nos recrutas.
+
+        Retorna (recruits, info), em que info é um dict com
+        c_in      : C injetado nos recrutas (kgC/m2)
+        c_out     : C retirado das pré-existentes (kgC/m2) -> igual a c_in
+        donors    : PLS que doaram C
+        excluded  : PLS excluídas da doação pelas verificações de plan_withdrawal
+        cancelled : True se o evento foi cancelado por falta de doadoras
+        """
+
 
     def clean_run(self, dump_folder, save_id):
         abort = False
